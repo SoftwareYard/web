@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { CmsShell } from "@/components/ctrl/cms-shell";
+import { SuperAdminOnly } from "@/components/ctrl/super-admin-only";
 import { cmsApi } from "@/lib/cms-api";
 import { IssuedInvoice, formatEur } from "@/lib/issued-invoice";
 import {
@@ -32,7 +33,7 @@ import { toast } from "sonner";
 const fmtDate = (iso: string) => new Date(iso).toLocaleDateString("en-GB");
 
 // Invoices SoftwareYard issues to clients (the Invoices page holds bills we pay)
-export default function IssuedInvoicesPage() {
+function IssuedInvoicesList() {
   const [invoices, setInvoices] = useState<IssuedInvoice[]>([]);
   const [search, setSearch] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -47,9 +48,13 @@ export default function IssuedInvoicesPage() {
 
   const filtered = useMemo(
     () =>
-      invoices.filter((inv) =>
-        inv.clientName.toLowerCase().includes(search.trim().toLowerCase())
-      ),
+      invoices.filter((inv) => {
+        const q = search.trim().toLowerCase();
+        return (
+          inv.clientName.toLowerCase().includes(q) ||
+          (inv.invoiceNumber ?? "").toLowerCase().includes(q)
+        );
+      }),
     [invoices, search]
   );
 
@@ -66,10 +71,8 @@ export default function IssuedInvoicesPage() {
     load();
   };
 
-  const now = new Date();
-
   return (
-    <CmsShell>
+    <>
       <div className="mb-6 flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">Issued Invoices</h1>
@@ -85,14 +88,14 @@ export default function IssuedInvoicesPage() {
 
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <Input
-          placeholder="Search client..."
+          placeholder="Search client or number..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="w-56"
         />
         {invoices.length > 0 && (
           <p className="ml-auto text-sm text-muted-foreground">
-            {filtered.length} invoice{filtered.length !== 1 ? "s" : ""} — Unpaid:{" "}
+            {filtered.length} invoice{filtered.length !== 1 ? "s" : ""} — Pending:{" "}
             <span className="font-medium">{formatEur(unpaidTotal)}</span>
           </p>
         )}
@@ -102,32 +105,33 @@ export default function IssuedInvoicesPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>Invoice No.</TableHead>
               <TableHead>Client</TableHead>
               <TableHead>Total</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead>Issued</TableHead>
               <TableHead>Invoice Due</TableHead>
-              <TableHead>Created</TableHead>
               <TableHead className="w-40">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.map((inv) => {
-              const overdue = !inv.paid && new Date(inv.dueDate) < now;
               return (
                 <TableRow key={inv.id}>
                   <TableCell className="font-medium">
                     <Link href={`/ctrl/issued-invoices/${inv.id}`} className="hover:underline">
-                      {inv.clientName}
+                      {inv.invoiceNumber || "—"}
                     </Link>
                   </TableCell>
+                  <TableCell>{inv.clientName}</TableCell>
                   <TableCell className="tabular-nums">{formatEur(inv.total)}</TableCell>
                   <TableCell>
-                    <Badge variant={inv.paid ? "default" : overdue ? "destructive" : "outline"}>
-                      {inv.paid ? "Paid" : overdue ? "Overdue" : "Unpaid"}
+                    <Badge variant={inv.paid ? "default" : "outline"}>
+                      {inv.paid ? "Paid" : "Pending"}
                     </Badge>
                   </TableCell>
+                  <TableCell className="text-muted-foreground">{fmtDate(inv.issueDate)}</TableCell>
                   <TableCell className="text-muted-foreground">{fmtDate(inv.dueDate)}</TableCell>
-                  <TableCell className="text-muted-foreground">{fmtDate(inv.createdAt)}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
                       <Button variant="ghost" size="icon" title="Edit" asChild>
@@ -160,7 +164,7 @@ export default function IssuedInvoicesPage() {
             })}
             {filtered.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   {search ? "No invoices match the search" : "No issued invoices yet"}
                 </TableCell>
               </TableRow>
@@ -181,6 +185,16 @@ export default function IssuedInvoicesPage() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </>
+  );
+}
+
+export default function IssuedInvoicesPage() {
+  return (
+    <CmsShell>
+      <SuperAdminOnly>
+        <IssuedInvoicesList />
+      </SuperAdminOnly>
     </CmsShell>
   );
 }

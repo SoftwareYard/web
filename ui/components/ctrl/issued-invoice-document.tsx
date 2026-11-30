@@ -37,9 +37,21 @@ export function IssuedInvoiceDocument({ invoice }: { invoice: IssuedInvoice }) {
             ))}
           </div>
         </div>
-        <div className="text-right">
-          <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Invoice Due</p>
-          <p>{formatLongDate(invoice.dueDate)}</p>
+        <div className="space-y-6 text-right">
+          {invoice.invoiceNumber && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Invoice No.</p>
+              <p className="font-medium">{invoice.invoiceNumber}</p>
+            </div>
+          )}
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Issued Date</p>
+            <p>{formatLongDate(invoice.issueDate)}</p>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">Invoice Due</p>
+            <p>{formatLongDate(invoice.dueDate)}</p>
+          </div>
         </div>
       </div>
 

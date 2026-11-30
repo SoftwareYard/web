@@ -362,19 +362,25 @@ model Invoice {
 // Invoices SoftwareYard issues to its clients, in EUR (Invoice above is bills we pay).
 // total is kept in sync with the items (sum of quantity × amount) whenever items are saved.
 model IssuedInvoice {
-  id         String    @id @default(cuid())
-  clientName String    @map("client_name")
+  id            String    @id @default(cuid())
+  // e.g. INV-01 or SB-01: each client has its own prefix, the number counts up per client
+  invoiceNumber String?   @map("invoice_number")
+  clientName    String    @map("client_name")
   // The "To" block as printed: client name, address, VAT number…
-  billTo     String?   @map("bill_to")
-  dueDate    DateTime  @map("due_date")
-  total      Float
-  paid       Boolean   @default(false)
-  paidDate   DateTime? @map("paid_date")
-  createdAt  DateTime  @default(now()) @map("created_at")
-  updatedAt  DateTime  @updatedAt @map("updated_at")
+  billTo        String?   @map("bill_to")
+  // Day the invoice is issued, printed on it
+  issueDate     DateTime  @default(now()) @map("issue_date")
+  dueDate       DateTime  @map("due_date")
+  total         Float
+  // Status: false = Pending, true = Paid
+  paid          Boolean   @default(false)
+  paidDate      DateTime? @map("paid_date")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   items IssuedInvoiceItem[]
 
+  @@unique([clientName, invoiceNumber])
   @@map("issued_invoices")
 }
 

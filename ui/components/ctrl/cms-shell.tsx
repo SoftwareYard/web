@@ -34,7 +34,6 @@ export function CmsShell({ children }: { children: React.ReactNode }) {
     { title: "Job Applications", href: "/ctrl/applications", icon: FileText },
     { title: "Candidates", href: "/ctrl/candidates", icon: UserSearch },
     { title: "Invoices", href: "/ctrl/invoices", icon: Receipt },
-    { title: "Issued Invoices", href: "/ctrl/issued-invoices", icon: FileOutput },
     { title: "Expenses", href: "/ctrl/expenses", icon: Coins },
     { title: "Receipts", href: "/ctrl/receipts", icon: ScrollText },
     { title: "Assets", href: "/ctrl/assets", icon: Package },
@@ -42,6 +41,7 @@ export function CmsShell({ children }: { children: React.ReactNode }) {
     { title: "Time Off", href: "/ctrl/time-off", icon: CalendarDays },
     ...(admin?.role === "SuperAdmin"
       ? [
+          { title: "Issued Invoices", href: "/ctrl/issued-invoices", icon: FileOutput },
           { title: "Salaries", href: "/ctrl/salaries", icon: Wallet },
           { title: "Admins", href: "/ctrl/admins", icon: ShieldCheck },
         ]

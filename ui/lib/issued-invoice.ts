@@ -10,9 +10,13 @@ export interface InvoiceItem {
 
 export interface IssuedInvoice {
   id: string;
+  // e.g. INV-01, SB-01: each client has its own prefix
+  invoiceNumber: string | null;
   clientName: string;
   billTo: string | null;
   total: number;
+  issueDate: string;
+  // Status: false = Pending, true = Paid
   paid: boolean;
   paidDate: string | null;
   dueDate: string;
@@ -44,6 +48,20 @@ export function invoiceTotal(items: Pick<InvoiceItem, "quantity" | "amount">[]):
     0
   );
   return Math.round(sum * 100) / 100;
+}
+
+// Next number after a client's previous ones, keeping their prefix and zero padding:
+// ["INV-01", "INV-02"] -> "INV-03", ["SB-09"] -> "SB-10". Null when there is nothing to go on.
+export function nextInvoiceNumber(previous: (string | null)[]): string | null {
+  let best: { prefix: string; n: number; width: number } | null = null;
+  for (const num of previous) {
+    const match = num?.trim().match(/^(.*?)(\d+)$/);
+    if (!match) continue;
+    const n = Number(match[2]);
+    if (!best || n > best.n) best = { prefix: match[1], n, width: match[2].length };
+  }
+  if (!best) return null;
+  return `${best.prefix}${String(best.n + 1).padStart(best.width, "0")}`;
 }
 
 export function formatLongDate(iso: string): string {

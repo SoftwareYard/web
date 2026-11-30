@@ -4,11 +4,18 @@ import { Suspense, use, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CmsShell } from "@/components/ctrl/cms-shell";
+import { SuperAdminOnly } from "@/components/ctrl/super-admin-only";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DateInput, ISO_DATE_RE } from "@/components/ui/date-input";
 import { cmsApi } from "@/lib/cms-api";
@@ -17,6 +24,7 @@ import {
   IssuedInvoice,
   formatEur,
   invoiceTotal,
+  nextInvoiceNumber,
 } from "@/lib/issued-invoice";
 import { ArrowLeft, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -44,8 +52,9 @@ function toIsoDate(d: Date | string): string {
   return `${y}-${m}-${day}`;
 }
 
-function inDays(days: number): string {
-  const d = new Date();
+// `days` after the given ISO date (or after today when it isn't a full date yet)
+function inDays(days: number, fromIso?: string): string {
+  const d = fromIso && ISO_DATE_RE.test(fromIso) ? new Date(`${fromIso}T00:00:00`) : new Date();
   d.setDate(d.getDate() + days);
   return toIsoDate(d);
 }
@@ -58,8 +67,12 @@ function InvoiceEditor({ id }: { id: string }) {
 
   const [loading, setLoading] = useState(!isNew || !!copyFrom);
   const [saving, setSaving] = useState(false);
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  // Until the number is typed by hand, a new invoice follows the client's last number
+  const [numberTouched, setNumberTouched] = useState(false);
   const [clientName, setClientName] = useState("");
   const [billTo, setBillTo] = useState("");
+  const [issueDate, setIssueDate] = useState(inDays(0));
   const [dueDate, setDueDate] = useState(inDays(7));
   const [paid, setPaid] = useState(false);
   const [paidDate, setPaidDate] = useState("");
@@ -90,6 +103,8 @@ function InvoiceEditor({ id }: { id: string }) {
             : [blankItem()]
         );
         if (!isNew) {
+          setInvoiceNumber(inv.invoiceNumber ?? "");
+          setIssueDate(toIsoDate(inv.issueDate));
           setDueDate(toIsoDate(inv.dueDate));
           setPaid(inv.paid);
           setPaidDate(inv.paidDate ? toIsoDate(inv.paidDate) : "");
@@ -106,6 +121,15 @@ function InvoiceEditor({ id }: { id: string }) {
     pastInvoices.forEach((inv) => names.add(inv.clientName));
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [clients, pastInvoices]);
+
+  useEffect(() => {
+    if (!isNew || numberTouched) return;
+    const name = clientName.trim();
+    const previous = name
+      ? pastInvoices.filter((inv) => inv.clientName === name).map((inv) => inv.invoiceNumber)
+      : [];
+    setInvoiceNumber(nextInvoiceNumber(previous) ?? "");
+  }, [isNew, numberTouched, clientName, pastInvoices]);
 
   const handleClientName = (value: string) => {
     setClientName(value);
@@ -131,8 +155,16 @@ function InvoiceEditor({ id }: { id: string }) {
     setItems((prev) => (prev.length > 1 ? prev.filter((it) => it.key !== key) : [blankItem()]));
 
   const save = async () => {
+    if (!invoiceNumber.trim()) {
+      toast.error("Enter the invoice number, e.g. INV-01");
+      return;
+    }
     if (!clientName.trim()) {
       toast.error("Enter the client name");
+      return;
+    }
+    if (!ISO_DATE_RE.test(issueDate)) {
+      toast.error("Enter a valid issued date (dd-mm-yyyy)");
       return;
     }
     if (!ISO_DATE_RE.test(dueDate)) {
@@ -148,8 +180,10 @@ function InvoiceEditor({ id }: { id: string }) {
     setSaving(true);
     try {
       const body = JSON.stringify({
+        invoiceNumber: invoiceNumber.trim(),
         clientName: clientName.trim(),
         billTo: billTo.trim() || null,
+        issueDate,
         dueDate,
         paid,
         paidDate: paid && ISO_DATE_RE.test(paidDate) ? paidDate : undefined,
@@ -210,13 +244,33 @@ function InvoiceEditor({ id }: { id: string }) {
       <div className="rounded-lg border bg-card p-8 shadow-sm">
         <div className="flex items-start justify-between gap-6">
           <div className="flex items-center gap-3">
-            <Badge variant={paid ? "default" : isNew ? "secondary" : "outline"}>
-              {isNew ? "Draft" : paid ? "Paid" : "Unpaid"}
-            </Badge>
+            <Badge variant={paid ? "default" : "outline"}>{paid ? "Paid" : "Pending"}</Badge>
             <h1 className="text-2xl font-semibold">Invoice</h1>
           </div>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo-black@2x.png" alt="SoftwareYard" className="h-9 w-auto dark:invert" />
+        </div>
+
+        <div className="mt-6 max-w-xs space-y-2">
+          <Label htmlFor="invoice-number">Invoice No.</Label>
+          <div className="flex">
+            <span className="flex items-center rounded-l-md border border-r-0 bg-muted px-3 text-sm text-muted-foreground">
+              #
+            </span>
+            <Input
+              id="invoice-number"
+              className="rounded-l-none"
+              placeholder="e.g. INV-01"
+              value={invoiceNumber}
+              onChange={(e) => {
+                setNumberTouched(true);
+                setInvoiceNumber(e.target.value);
+              }}
+            />
+          </div>
+          {isNew && !numberTouched && invoiceNumber && (
+            <p className="text-xs text-muted-foreground">Next number for this client</p>
+          )}
         </div>
 
         <div className="mt-8 grid gap-8 md:grid-cols-2">
@@ -254,6 +308,10 @@ function InvoiceEditor({ id }: { id: string }) {
 
           <div className="space-y-6 md:pl-12">
             <div className="space-y-2">
+              <Label htmlFor="issue-date">Issued Date</Label>
+              <DateInput id="issue-date" value={issueDate} onChange={setIssueDate} />
+            </div>
+            <div className="space-y-2">
               <Label htmlFor="due-date">Invoice Due</Label>
               <DateInput id="due-date" value={dueDate} onChange={setDueDate} />
               <div className="flex gap-1">
@@ -264,9 +322,9 @@ function InvoiceEditor({ id }: { id: string }) {
                     variant="ghost"
                     size="sm"
                     className="h-7 px-2 text-xs"
-                    onClick={() => setDueDate(inDays(d))}
+                    onClick={() => setDueDate(inDays(d, issueDate))}
                   >
-                    {d === 0 ? "Today" : `+${d} days`}
+                    {d === 0 ? "On issue" : `+${d} days`}
                   </Button>
                 ))}
               </div>
@@ -275,22 +333,33 @@ function InvoiceEditor({ id }: { id: string }) {
               <Label>Currency</Label>
               <p className="text-sm text-muted-foreground">Euro (EUR)</p>
             </div>
-            {!isNew && (
+            <div className="space-y-2">
+              <Label>Status</Label>
               <div className="flex items-center gap-3">
-                <Switch
-                  id="paid"
-                  checked={paid}
-                  onCheckedChange={(checked) => {
-                    setPaid(checked);
-                    setPaidDate(checked ? paidDate || toIsoDate(new Date()) : "");
+                <Select
+                  value={paid ? "paid" : "pending"}
+                  onValueChange={(v) => {
+                    const isPaid = v === "paid";
+                    setPaid(isPaid);
+                    setPaidDate(isPaid ? paidDate || toIsoDate(new Date()) : "");
                   }}
-                />
-                <Label htmlFor="paid">Paid</Label>
+                >
+                  <SelectTrigger className="w-40">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="pending">Pending</SelectItem>
+                    <SelectItem value="paid">Paid</SelectItem>
+                  </SelectContent>
+                </Select>
                 {paid && (
-                  <DateInput className="w-36" value={paidDate} onChange={setPaidDate} />
+                  <>
+                    <span className="text-sm text-muted-foreground">on</span>
+                    <DateInput className="w-36" value={paidDate} onChange={setPaidDate} />
+                  </>
                 )}
               </div>
-            )}
+            </div>
           </div>
         </div>
 
@@ -364,9 +433,11 @@ export default function InvoiceEditorPage({ params }: { params: Promise<{ id: st
   const { id } = use(params);
   return (
     <CmsShell>
-      <Suspense>
-        <InvoiceEditor key={id} id={id} />
-      </Suspense>
+      <SuperAdminOnly>
+        <Suspense>
+          <InvoiceEditor key={id} id={id} />
+        </Suspense>
+      </SuperAdminOnly>
     </CmsShell>
   );
 }

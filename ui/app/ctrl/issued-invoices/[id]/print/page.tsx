@@ -2,6 +2,7 @@
 
 import { use, useEffect, useState } from "react";
 import { AuthGuard } from "@/components/ctrl/auth-guard";
+import { SuperAdminOnly } from "@/components/ctrl/super-admin-only";
 import { IssuedInvoiceDocument } from "@/components/ctrl/issued-invoice-document";
 import { Button } from "@/components/ui/button";
 import { cmsApi } from "@/lib/cms-api";
@@ -17,7 +18,7 @@ function PrintInvoice({ id }: { id: string }) {
     cmsApi<IssuedInvoice>(`/api/issued-invoices/${id}`)
       .then((inv) => {
         setInvoice(inv);
-        document.title = `Invoice ${inv.clientName} ${inv.dueDate.slice(0, 7)}`;
+        document.title = `Invoice ${inv.invoiceNumber ?? ""} ${inv.clientName}`.replace(/\s+/g, " ");
       })
       .catch((e) => setError(e.message));
   }, [id]);
@@ -52,7 +53,9 @@ export default function PrintInvoicePage({ params }: { params: Promise<{ id: str
   const { id } = use(params);
   return (
     <AuthGuard>
-      <PrintInvoice id={id} />
+      <SuperAdminOnly>
+        <PrintInvoice id={id} />
+      </SuperAdminOnly>
     </AuthGuard>
   );
 }
