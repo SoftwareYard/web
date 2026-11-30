@@ -23,13 +23,13 @@ export function IssuedInvoiceDocument({ invoice }: { invoice: IssuedInvoice }) {
       <div className="mt-12 grid grid-cols-2 gap-8">
         <div className="space-y-6">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">From</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-neutral-900">From</p>
             {INVOICE_FROM.map((line) => (
               <p key={line}>{line}</p>
             ))}
           </div>
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-neutral-500">To</p>
+            <p className="text-xs font-bold uppercase tracking-wide text-neutral-900">To</p>
             {toLines.map((line, i) => (
               <p key={i} className={i === 0 ? "font-medium" : undefined}>
                 {line || " "}

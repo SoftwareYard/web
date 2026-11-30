@@ -276,7 +276,7 @@ function InvoiceEditor({ id }: { id: string }) {
         <div className="mt-8 grid gap-8 md:grid-cols-2">
           <div className="space-y-6">
             <div>
-              <Label className="mb-2 block">From</Label>
+              <Label className="mb-2 block font-bold">From</Label>
               <div className="text-sm text-muted-foreground">
                 {INVOICE_FROM.map((line) => (
                   <p key={line}>{line}</p>
@@ -284,7 +284,7 @@ function InvoiceEditor({ id }: { id: string }) {
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="client-name">To</Label>
+              <Label htmlFor="client-name" className="font-bold">To</Label>
               <Input
                 id="client-name"
                 list="invoice-client-names"
