@@ -1,17 +1,17 @@
 /* eslint-disable @next/next/no-img-element */
 import {
   INVOICE_FROM,
-  Invoice,
+  IssuedInvoice,
   formatEur,
   formatLongDate,
   formatQuantity,
   invoiceTotal,
-} from "@/lib/invoice";
+} from "@/lib/issued-invoice";
 
 // The invoice as sent to the client: used by the print / PDF page
-export function InvoiceDocument({ invoice }: { invoice: Invoice }) {
+export function IssuedInvoiceDocument({ invoice }: { invoice: IssuedInvoice }) {
   const total = invoiceTotal(invoice.items);
-  const toLines = (invoice.billTo?.trim() || invoice.issuerTitle).split("\n");
+  const toLines = (invoice.billTo?.trim() || invoice.clientName).split("\n");
 
   return (
     <div className="bg-white text-neutral-900 text-sm leading-relaxed">

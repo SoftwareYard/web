@@ -14,10 +14,10 @@ import { DateInput, ISO_DATE_RE } from "@/components/ui/date-input";
 import { cmsApi } from "@/lib/cms-api";
 import {
   INVOICE_FROM,
-  Invoice,
+  IssuedInvoice,
   formatEur,
   invoiceTotal,
-} from "@/lib/invoice";
+} from "@/lib/issued-invoice";
 import { ArrowLeft, Loader2, Plus, Printer, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -65,19 +65,19 @@ function InvoiceEditor({ id }: { id: string }) {
   const [paidDate, setPaidDate] = useState("");
   const [items, setItems] = useState<ItemRow[]>([blankItem()]);
   const [clients, setClients] = useState<ClientOption[]>([]);
-  const [pastInvoices, setPastInvoices] = useState<Invoice[]>([]);
+  const [pastInvoices, setPastInvoices] = useState<IssuedInvoice[]>([]);
 
   useEffect(() => {
     cmsApi<ClientOption[]>("/api/clients").then(setClients).catch(() => {});
-    cmsApi<Invoice[]>("/api/invoices").then(setPastInvoices).catch(() => {});
+    cmsApi<IssuedInvoice[]>("/api/issued-invoices").then(setPastInvoices).catch(() => {});
   }, []);
 
   useEffect(() => {
     const sourceId = isNew ? copyFrom : id;
     if (!sourceId) return;
-    cmsApi<Invoice>(`/api/invoices/${sourceId}`)
+    cmsApi<IssuedInvoice>(`/api/issued-invoices/${sourceId}`)
       .then((inv) => {
-        setClientName(inv.issuerTitle);
+        setClientName(inv.clientName);
         setBillTo(inv.billTo ?? "");
         setItems(
           inv.items.length
@@ -103,7 +103,7 @@ function InvoiceEditor({ id }: { id: string }) {
   const nameOptions = useMemo(() => {
     const names = new Set<string>();
     clients.forEach((c) => names.add(c.title));
-    pastInvoices.forEach((inv) => names.add(inv.issuerTitle));
+    pastInvoices.forEach((inv) => names.add(inv.clientName));
     return [...names].sort((a, b) => a.localeCompare(b));
   }, [clients, pastInvoices]);
 
@@ -111,7 +111,7 @@ function InvoiceEditor({ id }: { id: string }) {
     setClientName(value);
     // Picking a client invoiced before fills the "To" block from their latest invoice
     if (!billTo.trim()) {
-      const last = pastInvoices.find((inv) => inv.issuerTitle === value && inv.billTo);
+      const last = pastInvoices.find((inv) => inv.clientName === value && inv.billTo);
       if (last?.billTo) setBillTo(last.billTo);
     }
   };
@@ -148,7 +148,7 @@ function InvoiceEditor({ id }: { id: string }) {
     setSaving(true);
     try {
       const body = JSON.stringify({
-        issuerTitle: clientName.trim(),
+        clientName: clientName.trim(),
         billTo: billTo.trim() || null,
         dueDate,
         paid,
@@ -160,11 +160,11 @@ function InvoiceEditor({ id }: { id: string }) {
         })),
       });
       if (isNew) {
-        const created = await cmsApi<Invoice>("/api/invoices", { method: "POST", body });
+        const created = await cmsApi<IssuedInvoice>("/api/issued-invoices", { method: "POST", body });
         toast.success("Invoice created");
-        router.replace(`/ctrl/invoices/${created.id}`);
+        router.replace(`/ctrl/issued-invoices/${created.id}`);
       } else {
-        await cmsApi<Invoice>(`/api/invoices/${id}`, { method: "PUT", body });
+        await cmsApi<IssuedInvoice>(`/api/issued-invoices/${id}`, { method: "PUT", body });
         toast.success("Invoice saved");
       }
     } catch (e) {
@@ -186,15 +186,15 @@ function InvoiceEditor({ id }: { id: string }) {
     <div className="mx-auto max-w-5xl">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <Button variant="ghost" asChild>
-          <Link href="/ctrl/invoices">
+          <Link href="/ctrl/issued-invoices">
             <ArrowLeft className="mr-2 h-4 w-4" />
-            Invoices
+            Issued Invoices
           </Link>
         </Button>
         <div className="flex gap-2">
           {!isNew && (
             <Button variant="outline" asChild>
-              <Link href={`/ctrl/invoices/${id}/print`} target="_blank">
+              <Link href={`/ctrl/issued-invoices/${id}/print`} target="_blank">
                 <Printer className="mr-2 h-4 w-4" />
                 PDF
               </Link>

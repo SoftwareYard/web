@@ -1,4 +1,4 @@
-// Client invoices, billed in EUR from SoftwareYard
+// Invoices SoftwareYard issues to its clients, billed in EUR
 
 export interface InvoiceItem {
   id?: string;
@@ -8,11 +8,11 @@ export interface InvoiceItem {
   amount: number;
 }
 
-export interface Invoice {
+export interface IssuedInvoice {
   id: string;
-  issuerTitle: string;
+  clientName: string;
   billTo: string | null;
-  amount: number;
+  total: number;
   paid: boolean;
   paidDate: string | null;
   dueDate: string;

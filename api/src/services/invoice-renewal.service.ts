@@ -14,7 +14,6 @@ async function renewInvoices() {
         lt: firstOfThisMonth,
       },
     },
-    include: { items: { orderBy: { sortOrder: "asc" } } },
   });
 
   if (lastMonthInvoices.length === 0) {
@@ -25,28 +24,14 @@ async function renewInvoices() {
   const dueDate = new Date(now);
   dueDate.setDate(dueDate.getDate() + 7);
 
-  // Same client, "To" block and items as last month; edit the items that changed
-  await prisma.$transaction(
-    lastMonthInvoices.map((inv) =>
-      prisma.invoice.create({
-        data: {
-          issuerTitle: inv.issuerTitle,
-          billTo: inv.billTo,
-          amount: inv.amount,
-          paid: false,
-          dueDate,
-          items: {
-            create: inv.items.map((it) => ({
-              description: it.description,
-              quantity: it.quantity,
-              amount: it.amount,
-              sortOrder: it.sortOrder,
-            })),
-          },
-        },
-      })
-    )
-  );
+  await prisma.invoice.createMany({
+    data: lastMonthInvoices.map((inv) => ({
+      issuerTitle: inv.issuerTitle,
+      amount: inv.amount,
+      paid: false,
+      dueDate,
+    })),
+  });
 
   console.log(`[invoice-renewal] Renewed ${lastMonthInvoices.length} invoice(s) for ${now.toLocaleString("default", { month: "long", year: "numeric" })}.`);
 }

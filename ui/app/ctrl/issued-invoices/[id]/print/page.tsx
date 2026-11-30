@@ -2,22 +2,22 @@
 
 import { use, useEffect, useState } from "react";
 import { AuthGuard } from "@/components/ctrl/auth-guard";
-import { InvoiceDocument } from "@/components/ctrl/invoice-document";
+import { IssuedInvoiceDocument } from "@/components/ctrl/issued-invoice-document";
 import { Button } from "@/components/ui/button";
 import { cmsApi } from "@/lib/cms-api";
-import { Invoice } from "@/lib/invoice";
+import { IssuedInvoice } from "@/lib/issued-invoice";
 import { Printer } from "lucide-react";
 
 // Clean A4 page of one invoice; opens the print dialog so it can be saved as PDF
 function PrintInvoice({ id }: { id: string }) {
-  const [invoice, setInvoice] = useState<Invoice | null>(null);
+  const [invoice, setInvoice] = useState<IssuedInvoice | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    cmsApi<Invoice>(`/api/invoices/${id}`)
+    cmsApi<IssuedInvoice>(`/api/issued-invoices/${id}`)
       .then((inv) => {
         setInvoice(inv);
-        document.title = `Invoice ${inv.issuerTitle} ${inv.dueDate.slice(0, 7)}`;
+        document.title = `Invoice ${inv.clientName} ${inv.dueDate.slice(0, 7)}`;
       })
       .catch((e) => setError(e.message));
   }, [id]);
@@ -42,7 +42,7 @@ function PrintInvoice({ id }: { id: string }) {
         </Button>
       </div>
       <div className="mx-auto max-w-[210mm] bg-white p-[16mm] shadow print:max-w-none print:p-0 print:shadow-none">
-        <InvoiceDocument invoice={invoice} />
+        <IssuedInvoiceDocument invoice={invoice} />
       </div>
     </div>
   );

@@ -346,13 +346,9 @@ model AssetHistory {
   @@map("asset_history")
 }
 
-// Invoices we bill clients, in EUR. issuerTitle is the client's name; amount is the
-// total, kept in sync with the items (sum of quantity × amount) whenever items are saved.
 model Invoice {
   id          String    @id @default(cuid())
   issuerTitle String    @map("issuer_title")
-  // The "To" block as printed: client name, address, VAT number…
-  billTo      String?   @map("bill_to")
   amount      Float
   paid        Boolean   @default(false)
   paidDate    DateTime? @map("paid_date")
@@ -360,23 +356,40 @@ model Invoice {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  items InvoiceItem[]
-
   @@map("invoices")
 }
 
-model InvoiceItem {
-  id          String  @id @default(cuid())
-  invoiceId   String  @map("invoice_id")
-  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+// Invoices SoftwareYard issues to its clients, in EUR (Invoice above is bills we pay).
+// total is kept in sync with the items (sum of quantity × amount) whenever items are saved.
+model IssuedInvoice {
+  id         String    @id @default(cuid())
+  clientName String    @map("client_name")
+  // The "To" block as printed: client name, address, VAT number…
+  billTo     String?   @map("bill_to")
+  dueDate    DateTime  @map("due_date")
+  total      Float
+  paid       Boolean   @default(false)
+  paidDate   DateTime? @map("paid_date")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  items IssuedInvoiceItem[]
+
+  @@map("issued_invoices")
+}
+
+model IssuedInvoiceItem {
+  id          String        @id @default(cuid())
+  invoiceId   String        @map("invoice_id")
+  invoice     IssuedInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   description String
-  quantity    Float   @default(1)
+  quantity    Float         @default(1)
   // Amount per unit in EUR; the line total is quantity × amount
   amount      Float
-  sortOrder   Int     @default(0) @map("sort_order")
+  sortOrder   Int           @default(0) @map("sort_order")
 
   @@index([invoiceId])
-  @@map("invoice_items")
+  @@map("issued_invoice_items")
 }
 
 model JobApplication {

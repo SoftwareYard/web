@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { CmsShell } from "@/components/ctrl/cms-shell";
-import Link from "next/link";
+import { InvoiceForm, InvoiceFormValues } from "@/components/ctrl/invoice-form";
 import { cmsApi } from "@/lib/cms-api";
 import {
   Table,
@@ -27,13 +27,25 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, Pencil, Trash2, X, AlertCircle, Copy, Printer } from "lucide-react";
-import { Invoice, formatEur } from "@/lib/invoice";
+import { Plus, Pencil, Trash2, X, AlertCircle } from "lucide-react";
 import { toast } from "sonner";
+
+interface Invoice {
+  id: string;
+  issuerTitle: string;
+  amount: number;
+  paid: boolean;
+  paidDate: string | null;
+  dueDate: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 function InvoicesPageInner() {
   const searchParams = useSearchParams();
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Invoice | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -77,6 +89,27 @@ function InvoicesPageInner() {
     [filtered]
   );
 
+  const handleCreate = async (values: InvoiceFormValues) => {
+    await cmsApi("/api/invoices", {
+      method: "POST",
+      body: JSON.stringify(values),
+    });
+    toast.success("Invoice created");
+    setFormOpen(false);
+    loadInvoices();
+  };
+
+  const handleUpdate = async (values: InvoiceFormValues) => {
+    if (!editing) return;
+    await cmsApi(`/api/invoices/${editing.id}`, {
+      method: "PUT",
+      body: JSON.stringify(values),
+    });
+    toast.success("Invoice updated");
+    setEditing(null);
+    loadInvoices();
+  };
+
   const handleDelete = async () => {
     if (!deleteId) return;
     await cmsApi(`/api/invoices/${deleteId}`, { method: "DELETE" });
@@ -98,20 +131,18 @@ function InvoicesPageInner() {
     <CmsShell>
       <div className="flex items-center justify-between mb-6">
         <h1 className="text-2xl font-bold">Invoices</h1>
-        <Button asChild>
-          <Link href="/ctrl/invoices/new">
-            <Plus className="w-4 h-4 mr-2" />
-            New Invoice
-          </Link>
+        <Button onClick={() => setFormOpen(true)}>
+          <Plus className="w-4 h-4 mr-2" />
+          New Invoice
         </Button>
       </div>
 
       <div className="flex items-end gap-4 mb-4 flex-wrap">
         <div className="flex flex-col gap-1">
-          <Label htmlFor="issuer-search">Client</Label>
+          <Label htmlFor="issuer-search">Issuer</Label>
           <Input
             id="issuer-search"
-            placeholder="Search client..."
+            placeholder="Search issuer..."
             value={issuerSearch}
             onChange={(e) => setIssuerSearch(e.target.value)}
             className="w-48"
@@ -155,7 +186,7 @@ function InvoicesPageInner() {
         {(hasFilters || invoices.length > 0) && (
           <p className="text-sm text-muted-foreground ml-auto self-end">
             {filtered.length} invoice{filtered.length !== 1 ? "s" : ""} — Total:{" "}
-            <span className="font-medium">{formatEur(totalAmount)}</span>
+            <span className="font-medium">€{totalAmount.toFixed(2)}</span>
           </p>
         )}
       </div>
@@ -164,24 +195,22 @@ function InvoicesPageInner() {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Client</TableHead>
+              <TableHead>Issuer</TableHead>
               <TableHead>Amount</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Paid Date</TableHead>
               <TableHead>Due Date</TableHead>
               <TableHead>Created</TableHead>
-              <TableHead className="w-40">Actions</TableHead>
+              <TableHead className="w-24">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {filtered.map((invoice) => (
               <TableRow key={invoice.id}>
                 <TableCell className="font-medium">
-                  <Link href={`/ctrl/invoices/${invoice.id}`} className="hover:underline">
-                    {invoice.issuerTitle}
-                  </Link>
+                  {invoice.issuerTitle}
                 </TableCell>
-                <TableCell>{formatEur(invoice.amount)}</TableCell>
+                <TableCell>€{invoice.amount.toFixed(2)}</TableCell>
                 <TableCell>
                   <Badge variant={invoice.paid ? "default" : "outline"}>
                     {invoice.paid ? "Paid" : "Unpaid"}
@@ -200,20 +229,12 @@ function InvoicesPageInner() {
                 </TableCell>
                 <TableCell>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" title="Edit" asChild>
-                      <Link href={`/ctrl/invoices/${invoice.id}`}>
-                        <Pencil className="w-4 h-4" />
-                      </Link>
-                    </Button>
-                    <Button variant="ghost" size="icon" title="New invoice from this one" asChild>
-                      <Link href={`/ctrl/invoices/new?copy=${invoice.id}`}>
-                        <Copy className="w-4 h-4" />
-                      </Link>
-                    </Button>
-                    <Button variant="ghost" size="icon" title="PDF" asChild>
-                      <Link href={`/ctrl/invoices/${invoice.id}/print`} target="_blank">
-                        <Printer className="w-4 h-4" />
-                      </Link>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setEditing(invoice)}
+                    >
+                      <Pencil className="w-4 h-4" />
                     </Button>
                     <Button
                       variant="ghost"
@@ -241,6 +262,21 @@ function InvoicesPageInner() {
           </TableBody>
         </Table>
       </div>
+
+      <InvoiceForm
+        open={formOpen}
+        onOpenChange={setFormOpen}
+        onSubmit={handleCreate}
+      />
+
+      {editing && (
+        <InvoiceForm
+          open={true}
+          onOpenChange={(open) => !open && setEditing(null)}
+          onSubmit={handleUpdate}
+          defaultValues={editing}
+        />
+      )}
 
       <AlertDialog
         open={!!deleteId}
