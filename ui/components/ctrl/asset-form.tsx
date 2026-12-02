@@ -32,6 +32,7 @@ import { Loader2, Plus, Settings2 } from "lucide-react";
 import { cmsApi } from "@/lib/cms-api";
 
 const assetSchema = z.object({
+  name: z.string().trim().min(1, "Name is required"),
   storeId: z.string().min(1, "Store is required"),
   assetTypeId: z.string().min(1, "Asset type is required"),
   purchaseDate: z.string().min(1, "Purchase date is required"),
@@ -50,6 +51,7 @@ export type AssetFormValues = z.infer<typeof assetSchema>;
 
 interface AssetData {
   id: string;
+  name?: string | null;
   storeId: string;
   assetTypeId: string;
   purchaseDate: string;
@@ -158,6 +160,7 @@ export function AssetForm({
     resolver: zodResolver(assetSchema),
     defaultValues: defaultValues
       ? {
+          name: defaultValues.name ?? "",
           storeId: defaultValues.storeId,
           assetTypeId: defaultValues.assetTypeId,
           purchaseDate: defaultValues.purchaseDate.split("T")[0],
@@ -168,6 +171,7 @@ export function AssetForm({
           specs: toSpecs(defaultValues.specs),
         }
       : {
+          name: "",
           storeId: "",
           assetTypeId: "",
           purchaseDate: new Date().toISOString().split("T")[0],
@@ -184,7 +188,8 @@ export function AssetForm({
       form.reset(
         defaultValues
           ? {
-              storeId: defaultValues.storeId,
+              name: defaultValues.name ?? "",
+          storeId: defaultValues.storeId,
               assetTypeId: defaultValues.assetTypeId,
               purchaseDate: defaultValues.purchaseDate.split("T")[0],
               amount: defaultValues.amount,
@@ -194,7 +199,8 @@ export function AssetForm({
               specs: toSpecs(defaultValues.specs),
             }
           : {
-              storeId: "",
+              name: "",
+          storeId: "",
               assetTypeId: "",
               purchaseDate: new Date().toISOString().split("T")[0],
               amount: 0,
@@ -237,6 +243,20 @@ export function AssetForm({
             onSubmit={form.handleSubmit(handleSubmit)}
             className="space-y-4"
           >
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Name</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g. MacBook Pro 14 M3" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
             <div className="grid grid-cols-2 gap-4">
               <FormField
                 control={form.control}

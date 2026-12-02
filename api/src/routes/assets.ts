@@ -31,9 +31,10 @@ assetsRouter.get("/", async (_req: AuthRequest, res: Response) => {
 
 assetsRouter.post("/", async (req: AuthRequest, res: Response) => {
   const { storeId, assetTypeId, purchaseDate, amount, serialNumber, yearOfManufacture, currentHolderId } = req.body;
+  const name = typeof req.body.name === "string" ? req.body.name.trim() : "";
 
-  if (!storeId || !assetTypeId || !purchaseDate || amount === undefined || !serialNumber || !yearOfManufacture) {
-    res.status(400).json({ error: "storeId, assetTypeId, purchaseDate, amount, serialNumber and yearOfManufacture are required" });
+  if (!name || !storeId || !assetTypeId || !purchaseDate || amount === undefined || !serialNumber || !yearOfManufacture) {
+    res.status(400).json({ error: "name, storeId, assetTypeId, purchaseDate, amount, serialNumber and yearOfManufacture are required" });
     return;
   }
 
@@ -42,6 +43,7 @@ assetsRouter.post("/", async (req: AuthRequest, res: Response) => {
       data: {
         storeId,
         assetTypeId,
+        name,
         purchaseDate: new Date(purchaseDate),
         amount: Number(amount),
         serialNumber,
@@ -75,6 +77,7 @@ assetsRouter.put("/:id", async (req: AuthRequest, res: Response) => {
   const data: {
     storeId?: string;
     assetTypeId?: string;
+    name?: string;
     purchaseDate?: Date;
     amount?: number;
     serialNumber?: string;
@@ -85,6 +88,14 @@ assetsRouter.put("/:id", async (req: AuthRequest, res: Response) => {
 
   if (storeId !== undefined) data.storeId = storeId;
   if (assetTypeId !== undefined) data.assetTypeId = assetTypeId;
+  if (req.body.name !== undefined) {
+    const name = String(req.body.name).trim();
+    if (!name) {
+      res.status(400).json({ error: "name cannot be empty" });
+      return;
+    }
+    data.name = name;
+  }
   if (purchaseDate !== undefined) data.purchaseDate = new Date(purchaseDate);
   if (amount !== undefined) data.amount = Number(amount);
   if (serialNumber !== undefined) data.serialNumber = serialNumber;

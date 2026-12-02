@@ -38,6 +38,7 @@ import { toast } from "sonner";
 
 interface Asset {
   id: string;
+  name: string | null;
   storeId: string;
   store: { id: string; title: string };
   assetTypeId: string;
@@ -197,6 +198,7 @@ export default function AssetsPage() {
         <Table>
           <TableHeader>
             <TableRow>
+              <TableHead>Name</TableHead>
               <TableHead>Store</TableHead>
               <TableHead>Type</TableHead>
               <TableHead>Serial Number</TableHead>
@@ -210,7 +212,8 @@ export default function AssetsPage() {
           <TableBody>
             {filteredAssets.map((asset) => (
               <TableRow key={asset.id}>
-                <TableCell className="font-medium">{asset.store.title}</TableCell>
+                <TableCell className="font-medium">{asset.name ?? "—"}</TableCell>
+                <TableCell>{asset.store.title}</TableCell>
                 <TableCell className="text-muted-foreground">
                   <div>{asset.assetType.type}</div>
                   {specSummary(asset) && (
@@ -267,7 +270,7 @@ export default function AssetsPage() {
             {filteredAssets.length === 0 && (
               <TableRow>
                 <TableCell
-                  colSpan={8}
+                  colSpan={9}
                   className="text-center text-muted-foreground py-8"
                 >
                   No assets found
@@ -286,14 +289,14 @@ export default function AssetsPage() {
 
       <AssetImagesDialog
         assetId={imagesAsset?.id ?? null}
-        assetLabel={imagesAsset?.serialNumber ?? ""}
+        assetLabel={imagesAsset?.name ?? imagesAsset?.serialNumber ?? ""}
         open={!!imagesAsset}
         onOpenChange={(open) => !open && setImagesAsset(null)}
       />
 
       <AssetHistoryDialog
         assetId={historyAsset?.id ?? null}
-        assetLabel={historyAsset?.serialNumber ?? ""}
+        assetLabel={historyAsset?.name ?? historyAsset?.serialNumber ?? ""}
         open={!!historyAsset}
         onOpenChange={(open) => !open && setHistoryAsset(null)}
       />
