@@ -2,6 +2,7 @@ import { Router, Request, Response } from "express";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../lib/prisma";
+import { requestPasswordReset, resetPassword } from "../lib/password-reset";
 import { requireTeamMemberAuth, PortalAuthRequest } from "../middleware/portal-auth";
 
 export const portalAuthRouter = Router();
@@ -52,6 +53,33 @@ portalAuthRouter.post("/login", async (req: Request, res: Response) => {
     success: true,
     member: { id: member.id, email: member.email, name: member.name },
   });
+});
+
+portalAuthRouter.post("/forgot-password", async (req: Request, res: Response) => {
+  const { email } = req.body;
+  if (!email || typeof email !== "string") {
+    res.status(400).json({ error: "Email is required" });
+    return;
+  }
+
+  try {
+    await requestPasswordReset("member", email);
+  } catch (err) {
+    console.error("Password reset email failed:", err);
+  }
+
+  // Same answer whether or not the email exists
+  res.json({ success: true });
+});
+
+portalAuthRouter.post("/reset-password", async (req: Request, res: Response) => {
+  const { token, password } = req.body;
+  const error = await resetPassword("member", String(token ?? ""), String(password ?? ""));
+  if (error) {
+    res.status(400).json({ error });
+    return;
+  }
+  res.json({ success: true });
 });
 
 portalAuthRouter.post("/logout", (_req: Request, res: Response) => {

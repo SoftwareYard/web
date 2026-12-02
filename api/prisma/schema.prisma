@@ -31,6 +31,21 @@ model AdminUser {
   @@map("admin_users")
 }
 
+// One-time links for "forgot password". userType: "admin" (AdminUser) | "member" (TeamMember portal)
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  // SHA-256 of the token sent by email; the raw token is never stored
+  tokenHash String    @unique @map("token_hash")
+  userType  String    @map("user_type")
+  userId    String    @map("user_id")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([userType, userId])
+  @@map("password_reset_tokens")
+}
+
 enum TimeOffStatus {
   Pending
   Approved
