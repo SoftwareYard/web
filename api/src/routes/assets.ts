@@ -4,13 +4,24 @@ import { requireAuth, AuthRequest } from "../middleware/auth";
 
 export const assetsRouter = Router();
 
+// Spec values keyed by field name, trimmed, empty values dropped; undefined when not an object
+function parseSpecs(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const specs: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const v = value == null ? "" : String(value).trim();
+    if (key.trim() && v) specs[key.trim()] = v;
+  }
+  return specs;
+}
+
 assetsRouter.use(requireAuth);
 
 assetsRouter.get("/", async (_req: AuthRequest, res: Response) => {
   const assets = await prisma.asset.findMany({
     include: {
       store: { select: { id: true, title: true } },
-      assetType: { select: { id: true, type: true } },
+      assetType: { select: { id: true, type: true, fields: true } },
       currentHolder: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: "desc" },
@@ -35,11 +46,12 @@ assetsRouter.post("/", async (req: AuthRequest, res: Response) => {
         amount: Number(amount),
         serialNumber,
         yearOfManufacture: Number(yearOfManufacture),
+        specs: parseSpecs(req.body.specs) ?? {},
         currentHolderId: currentHolderId || null,
       },
       include: {
         store: { select: { id: true, title: true } },
-        assetType: { select: { id: true, type: true } },
+        assetType: { select: { id: true, type: true, fields: true } },
         currentHolder: { select: { id: true, name: true } },
       },
     });
@@ -67,6 +79,7 @@ assetsRouter.put("/:id", async (req: AuthRequest, res: Response) => {
     amount?: number;
     serialNumber?: string;
     yearOfManufacture?: number;
+    specs?: Record<string, string>;
     currentHolderId?: string | null;
   } = {};
 
@@ -76,6 +89,8 @@ assetsRouter.put("/:id", async (req: AuthRequest, res: Response) => {
   if (amount !== undefined) data.amount = Number(amount);
   if (serialNumber !== undefined) data.serialNumber = serialNumber;
   if (yearOfManufacture !== undefined) data.yearOfManufacture = Number(yearOfManufacture);
+  const specs = parseSpecs(req.body.specs);
+  if (specs !== undefined) data.specs = specs;
   if (currentHolderId !== undefined) data.currentHolderId = currentHolderId || null;
 
   if (Object.keys(data).length === 0) {
@@ -113,7 +128,7 @@ assetsRouter.put("/:id", async (req: AuthRequest, res: Response) => {
         data,
         include: {
           store: { select: { id: true, title: true } },
-          assetType: { select: { id: true, type: true } },
+          assetType: { select: { id: true, type: true, fields: true } },
           currentHolder: { select: { id: true, name: true } },
         },
       });

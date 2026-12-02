@@ -70,15 +70,18 @@ async function main() {
   console.log("Contract types seeded (Indefinite, Fixed, Contract)");
 
   // Seed equipment asset types
-  const equipmentAssetTypes = ["Laptop", "Monitor"];
-  for (const type of equipmentAssetTypes) {
+  const equipmentAssetTypes: Record<string, string[]> = {
+    Laptop: ["RAM", "CPU", "Screen (inches)"],
+    Monitor: ["Screen (inches)", "Resolution"],
+  };
+  for (const [type, fields] of Object.entries(equipmentAssetTypes)) {
     await prisma.assetType.upsert({
       where: { type },
       update: {},
-      create: { type },
+      create: { type, fields },
     });
   }
-  console.log(`Asset types seeded (${equipmentAssetTypes.join(", ")})`);
+  console.log(`Asset types seeded (${Object.keys(equipmentAssetTypes).join(", ")})`);
 
   // Seed 2026 Macedonian public holidays
   const publicHolidays2026 = [

@@ -26,8 +26,9 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
-import { Loader2, Plus } from "lucide-react";
+import { Loader2, Plus, Settings2 } from "lucide-react";
 import { cmsApi } from "@/lib/cms-api";
 
 const assetSchema = z.object({
@@ -42,6 +43,7 @@ const assetSchema = z.object({
     .min(1900)
     .max(new Date().getFullYear(), "Year cannot be in the future"),
   currentHolderId: z.string().optional(),
+  specs: z.record(z.string(), z.string()).default({}),
 });
 
 export type AssetFormValues = z.infer<typeof assetSchema>;
@@ -54,13 +56,24 @@ interface AssetData {
   amount: number;
   serialNumber: string;
   yearOfManufacture: number;
+  specs?: Record<string, unknown> | null;
   currentHolderId: string | null;
 }
 
 interface AssetType {
   id: string;
   type: string;
+  fields: string[];
 }
+
+// "RAM, CPU, Screen (inches)" -> ["RAM", "CPU", "Screen (inches)"]
+const parseFieldList = (text: string) =>
+  Array.from(new Set(text.split(",").map((f) => f.trim()).filter(Boolean)));
+
+const toSpecs = (raw: AssetData["specs"]): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(raw ?? {}).map(([k, v]) => [k, v == null ? "" : String(v)])
+  );
 
 interface TeamMember {
   id: string;
@@ -91,7 +104,10 @@ export function AssetForm({
   const [stores, setStores] = useState<Store[]>([]);
   const [assetTypes, setAssetTypes] = useState<AssetType[]>([]);
   const [newTypeInput, setNewTypeInput] = useState("");
+  const [newTypeFields, setNewTypeFields] = useState("");
   const [addingType, setAddingType] = useState(false);
+  const [editingFields, setEditingFields] = useState(false);
+  const [fieldsInput, setFieldsInput] = useState("");
 
   const loadAssetTypes = () =>
     cmsApi<AssetType[]>("/api/asset-types").then(setAssetTypes).catch(() => {});
@@ -109,14 +125,32 @@ export function AssetForm({
     try {
       const created = await cmsApi<AssetType>("/api/asset-types", {
         method: "POST",
-        body: JSON.stringify({ type: newTypeInput.trim() }),
+        body: JSON.stringify({
+          type: newTypeInput.trim(),
+          fields: parseFieldList(newTypeFields),
+        }),
       });
       await loadAssetTypes();
       form.setValue("assetTypeId", created.id);
       setNewTypeInput("");
+      setNewTypeFields("");
       setAddingType(false);
     } catch {
       // type already exists or other error
+    }
+  };
+
+  const handleSaveFields = async () => {
+    if (!selectedType) return;
+    try {
+      await cmsApi<AssetType>(`/api/asset-types/${selectedType.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ fields: parseFieldList(fieldsInput) }),
+      });
+      await loadAssetTypes();
+      setEditingFields(false);
+    } catch {
+      // keep the editor open so the input is not lost
     }
   };
 
@@ -131,6 +165,7 @@ export function AssetForm({
           serialNumber: defaultValues.serialNumber,
           yearOfManufacture: defaultValues.yearOfManufacture,
           currentHolderId: defaultValues.currentHolderId ?? "",
+          specs: toSpecs(defaultValues.specs),
         }
       : {
           storeId: "",
@@ -140,6 +175,7 @@ export function AssetForm({
           serialNumber: "",
           yearOfManufacture: new Date().getFullYear(),
           currentHolderId: "",
+          specs: {},
         },
   });
 
@@ -155,6 +191,7 @@ export function AssetForm({
               serialNumber: defaultValues.serialNumber,
               yearOfManufacture: defaultValues.yearOfManufacture,
               currentHolderId: defaultValues.currentHolderId ?? "",
+              specs: toSpecs(defaultValues.specs),
             }
           : {
               storeId: "",
@@ -164,15 +201,27 @@ export function AssetForm({
               serialNumber: "",
               yearOfManufacture: new Date().getFullYear(),
               currentHolderId: "",
+              specs: {},
             }
       );
       setAddingType(false);
       setNewTypeInput("");
+      setNewTypeFields("");
+      setEditingFields(false);
     }
   }, [open, defaultValues, form]);
 
+  const selectedTypeId = form.watch("assetTypeId");
+  const selectedType = assetTypes.find((t) => t.id === selectedTypeId);
+  const specFields = selectedType?.fields ?? [];
+  const specs = form.watch("specs");
+
   const handleSubmit = async (values: AssetFormValues) => {
-    await onSubmit(values);
+    // Only keep values for the selected type's fields
+    const specs = Object.fromEntries(
+      specFields.map((f) => [f, values.specs?.[f]?.trim() ?? ""]).filter(([, v]) => v)
+    );
+    await onSubmit({ ...values, specs });
   };
 
   return (
@@ -246,7 +295,7 @@ export function AssetForm({
                     )}
                   </div>
                   {addingType ? (
-                    <div className="flex gap-2">
+                    <div className="space-y-2">
                       <Input
                         placeholder="New type name"
                         value={newTypeInput}
@@ -254,17 +303,25 @@ export function AssetForm({
                         onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddType())}
                         autoFocus
                       />
-                      <Button type="button" size="sm" onClick={handleAddType}>
-                        Save
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => { setAddingType(false); setNewTypeInput(""); }}
-                      >
-                        Cancel
-                      </Button>
+                      <Input
+                        placeholder="Spec fields, comma-separated (e.g. RAM, CPU, Screen (inches))"
+                        value={newTypeFields}
+                        onChange={(e) => setNewTypeFields(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleAddType())}
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => { setAddingType(false); setNewTypeInput(""); setNewTypeFields(""); }}
+                        >
+                          Cancel
+                        </Button>
+                        <Button type="button" size="sm" onClick={handleAddType}>
+                          Save
+                        </Button>
+                      </div>
                     </div>
                   ) : (
                     <Select onValueChange={field.onChange} value={field.value ?? ""}>
@@ -288,6 +345,75 @@ export function AssetForm({
                 </FormItem>
               )}
             />
+
+            {selectedType && !addingType && (
+              <div className="space-y-3 rounded-md border p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">{selectedType.type} specs</span>
+                  {!editingFields && !allowedTypes && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFieldsInput(selectedType.fields.join(", "));
+                        setEditingFields(true);
+                      }}
+                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      <Settings2 className="w-3 h-3" /> Edit fields
+                    </button>
+                  )}
+                </div>
+                {editingFields ? (
+                  <div className="space-y-2">
+                    <Input
+                      placeholder="Comma-separated, e.g. RAM, CPU, Screen (inches)"
+                      value={fieldsInput}
+                      onChange={(e) => setFieldsInput(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), handleSaveFields())}
+                      autoFocus
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Applies to every {selectedType.type} asset.
+                    </p>
+                    <div className="flex justify-end gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditingFields(false)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button type="button" size="sm" onClick={handleSaveFields}>
+                        Save fields
+                      </Button>
+                    </div>
+                  </div>
+                ) : specFields.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    No spec fields for this type yet.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    {specFields.map((fieldName, i) => (
+                      <div key={fieldName} className="space-y-2">
+                        <Label htmlFor={`spec-${i}`}>{fieldName}</Label>
+                        <Input
+                          id={`spec-${i}`}
+                          value={specs?.[fieldName] ?? ""}
+                          onChange={(e) =>
+                            form.setValue("specs", {
+                              ...form.getValues("specs"),
+                              [fieldName]: e.target.value,
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-4">
               <FormField

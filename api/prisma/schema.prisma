@@ -318,6 +318,8 @@ model AssetImage {
 model AssetType {
   id        String   @id @default(cuid())
   type      String   @unique
+  // Extra spec fields every asset of this type has, e.g. ["RAM", "CPU", "Screen (inches)"]
+  fields    String[] @default([])
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -336,6 +338,8 @@ model Asset {
   amount            Float
   serialNumber      String      @map("serial_number")
   yearOfManufacture Int         @map("year_of_manufacture")
+  // Values for the asset type's spec fields, keyed by field name: { "RAM": "16 GB", ... }
+  specs             Json        @default("{}")
   currentHolderId   String?     @map("current_holder_id")
   currentHolder     TeamMember? @relation(fields: [currentHolderId], references: [id])
   createdAt         DateTime    @default(now()) @map("created_at")

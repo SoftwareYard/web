@@ -41,7 +41,8 @@ interface Asset {
   storeId: string;
   store: { id: string; title: string };
   assetTypeId: string;
-  assetType: { id: string; type: string };
+  assetType: { id: string; type: string; fields: string[] };
+  specs: Record<string, string> | null;
   purchaseDate: string;
   amount: number;
   serialNumber: string;
@@ -49,6 +50,15 @@ interface Asset {
   currentHolderId: string | null;
   currentHolder: { id: string; name: string } | null;
   createdAt: string;
+}
+
+// "16 GB · i7-1355U · 14" in the order of the type's fields
+function specSummary(asset: Asset) {
+  const specs = asset.specs ?? {};
+  return asset.assetType.fields
+    .map((f) => specs[f])
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export default function AssetsPage() {
@@ -201,7 +211,12 @@ export default function AssetsPage() {
             {filteredAssets.map((asset) => (
               <TableRow key={asset.id}>
                 <TableCell className="font-medium">{asset.store.title}</TableCell>
-                <TableCell className="text-muted-foreground">{asset.assetType.type}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  <div>{asset.assetType.type}</div>
+                  {specSummary(asset) && (
+                    <div className="text-xs">{specSummary(asset)}</div>
+                  )}
+                </TableCell>
                 <TableCell className="text-muted-foreground">
                   {asset.serialNumber}
                 </TableCell>
