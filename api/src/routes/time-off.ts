@@ -10,6 +10,7 @@ import {
   isSameCalendarYear,
   computeRemainingBalance,
   getHolidayDatesForYear,
+  getOrCreateBalance,
 } from "../lib/time-off";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
@@ -548,6 +549,45 @@ timeOffRouter.get(
     );
 
     res.json(balances);
+  }
+);
+
+// Manually set an employee's base allowance and carried-over days for one year
+timeOffRouter.put(
+  "/admin/balances/:employeeId",
+  requireAuth,
+  async (req: AuthRequest, res: Response) => {
+    const employeeId = String(req.params.employeeId);
+    const year = Number(req.body.year);
+    const allowanceDays = Number(req.body.allowanceDays);
+    const carriedOverDays = Number(req.body.carriedOverDays);
+
+    if (!Number.isInteger(year) || year < 2000 || year > 2100) {
+      res.status(400).json({ error: "A valid year is required" });
+      return;
+    }
+    if (!Number.isInteger(allowanceDays) || allowanceDays < 0 || allowanceDays > 365) {
+      res.status(400).json({ error: "Base must be a whole number between 0 and 365" });
+      return;
+    }
+    if (!Number.isInteger(carriedOverDays) || carriedOverDays < 0 || carriedOverDays > 365) {
+      res.status(400).json({ error: "Carried over must be a whole number between 0 and 365" });
+      return;
+    }
+
+    const employee = await prisma.teamMember.findUnique({ where: { id: employeeId }, select: { id: true } });
+    if (!employee) {
+      res.status(404).json({ error: "Employee not found" });
+      return;
+    }
+
+    await getOrCreateBalance(employeeId, year);
+    await prisma.timeOffBalance.update({
+      where: { employeeId_year: { employeeId, year } },
+      data: { allowanceDays, carriedOverDays },
+    });
+
+    res.json(await computeRemainingBalance(employeeId, year));
   }
 );
 

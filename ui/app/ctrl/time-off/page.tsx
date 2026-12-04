@@ -265,6 +265,25 @@ export default function TimeOffAdminPage() {
     }
   };
 
+  const handleSaveBalance = async (values: {
+    year: number;
+    allowanceDays: number;
+    carriedOverDays: number;
+  }) => {
+    if (!selectedEmployee) return;
+    try {
+      await cmsApi(`/api/time-off/admin/balances/${selectedEmployee.id}`, {
+        method: "PUT",
+        body: JSON.stringify(values),
+      });
+      toast.success("Balance updated");
+      loadBalances();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update balance");
+      throw err;
+    }
+  };
+
   const handleUpdateRequest = async (values: AdminTimeOffFormValues) => {
     if (!editingRequest) return;
     try {
@@ -686,6 +705,7 @@ export default function TimeOffAdminPage() {
         onReject={setRejectingId}
         onEdit={(id) => setEditingRequest(employeeRequests.find((r) => r.id === id) ?? null)}
         onDelete={setDeleteRequestId}
+        onSaveBalance={handleSaveBalance}
       />
 
       <AdminTimeOffForm

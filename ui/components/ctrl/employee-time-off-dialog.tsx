@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +17,8 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Pencil, Trash2 } from "lucide-react";
+import { Input } from "@/components/ui/input";
+import { Loader2, Pencil, Trash2 } from "lucide-react";
 
 type RequestStatus = "Pending" | "Approved" | "Rejected" | "Cancelled";
 type RequestType = "Annual" | "Special";
@@ -35,6 +37,7 @@ interface TimeOffRequestRow {
 }
 
 interface BalanceSummary {
+  year: number;
   allowanceDays: number;
   carriedOverDays: number;
   totalAllowance: number;
@@ -60,6 +63,7 @@ interface EmployeeTimeOffDialogProps {
   onReject: (id: string) => void;
   onEdit: (id: string) => void;
   onDelete: (id: string) => void;
+  onSaveBalance?: (values: { year: number; allowanceDays: number; carriedOverDays: number }) => Promise<void>;
 }
 
 export function EmployeeTimeOffDialog({
@@ -72,7 +76,43 @@ export function EmployeeTimeOffDialog({
   onReject,
   onEdit,
   onDelete,
+  onSaveBalance,
 }: EmployeeTimeOffDialogProps) {
+  const [editingBalance, setEditingBalance] = useState(false);
+  const [baseInput, setBaseInput] = useState("");
+  const [carriedInput, setCarriedInput] = useState("");
+  const [savingBalance, setSavingBalance] = useState(false);
+
+  useEffect(() => {
+    if (!open) setEditingBalance(false);
+  }, [open]);
+
+  const startEditBalance = () => {
+    if (!balanceSummary) return;
+    setBaseInput(String(balanceSummary.allowanceDays));
+    setCarriedInput(String(balanceSummary.carriedOverDays));
+    setEditingBalance(true);
+  };
+
+  const base = Number(baseInput);
+  const carried = Number(carriedInput);
+  const balanceValid =
+    baseInput !== "" && carriedInput !== "" &&
+    Number.isInteger(base) && base >= 0 && Number.isInteger(carried) && carried >= 0;
+
+  const saveBalance = async () => {
+    if (!balanceSummary || !onSaveBalance || !balanceValid) return;
+    setSavingBalance(true);
+    try {
+      await onSaveBalance({ year: balanceSummary.year, allowanceDays: base, carriedOverDays: carried });
+      setEditingBalance(false);
+    } catch {
+      // error toast is shown by the caller; keep the inputs so nothing is lost
+    } finally {
+      setSavingBalance(false);
+    }
+  };
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-6xl max-h-[85vh] overflow-y-auto">
@@ -81,14 +121,40 @@ export function EmployeeTimeOffDialog({
         </DialogHeader>
 
         {balanceSummary && (
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-sm border rounded-lg p-3">
+          <div className="border rounded-lg p-3 space-y-3">
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-3 text-sm">
             <div>
               <p className="text-muted-foreground text-xs">Base</p>
-              <p className="font-medium">{balanceSummary.allowanceDays}</p>
+              {editingBalance ? (
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="h-8 w-20 mt-1"
+                  value={baseInput}
+                  onChange={(e) => setBaseInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveBalance()}
+                  autoFocus
+                />
+              ) : (
+                <p className="font-medium">{balanceSummary.allowanceDays}</p>
+              )}
             </div>
             <div>
               <p className="text-muted-foreground text-xs">Carried Over</p>
-              <p className="font-medium">{balanceSummary.carriedOverDays}</p>
+              {editingBalance ? (
+                <Input
+                  type="number"
+                  min="0"
+                  step="1"
+                  className="h-8 w-20 mt-1"
+                  value={carriedInput}
+                  onChange={(e) => setCarriedInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && saveBalance()}
+                />
+              ) : (
+                <p className="font-medium">{balanceSummary.carriedOverDays}</p>
+              )}
             </div>
             <div>
               <p className="text-muted-foreground text-xs">Total</p>
@@ -106,6 +172,34 @@ export function EmployeeTimeOffDialog({
               <p className="text-muted-foreground text-xs">Special Used</p>
               <p className="font-medium">{balanceSummary.specialDaysUsed}</p>
             </div>
+          </div>
+          {onSaveBalance && (
+            <div className="flex items-center justify-end gap-2">
+              {editingBalance ? (
+                <>
+                  <span className="mr-auto text-xs text-muted-foreground">
+                    Applies to {balanceSummary.year} only.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setEditingBalance(false)}
+                    disabled={savingBalance}
+                  >
+                    Cancel
+                  </Button>
+                  <Button size="sm" onClick={saveBalance} disabled={!balanceValid || savingBalance}>
+                    {savingBalance ? <Loader2 className="w-4 h-4 animate-spin" /> : "Save"}
+                  </Button>
+                </>
+              ) : (
+                <Button size="sm" variant="outline" onClick={startEditBalance}>
+                  <Pencil className="w-3 h-3 mr-2" />
+                  Edit balance
+                </Button>
+              )}
+            </div>
+          )}
           </div>
         )}
 
