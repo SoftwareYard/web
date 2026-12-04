@@ -21,7 +21,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cmsApi } from "@/lib/cms-api";
-import { Loader2, Plus, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 
 interface Holiday {
   date: string;
@@ -70,9 +70,6 @@ function withObservedHolidays(holidayDates: Iterable<string>): Set<string> {
 
 type FullRange = { from: Date; to: Date };
 
-const isFullRange = (range: DateRange | undefined): range is FullRange =>
-  !!range?.from && !!range?.to;
-
 const rangesOverlap = (a: FullRange, b: FullRange) =>
   a.from.getTime() <= b.to.getTime() && b.from.getTime() <= a.to.getTime();
 
@@ -105,9 +102,9 @@ export function TimeOffRequestForm({
   onSubmit,
   remainingDays,
 }: TimeOffRequestFormProps) {
-  // Ranges already added to the request, plus the one being picked in the calendar
+  // Completed ranges, plus the start day of the range being picked (waiting for its end day)
   const [ranges, setRanges] = useState<FullRange[]>([]);
-  const [range, setRange] = useState<DateRange | undefined>(undefined);
+  const [pendingStart, setPendingStart] = useState<Date | null>(null);
   const [type, setType] = useState<TimeOffType>("Annual");
   const [reason, setReason] = useState("");
   const [holidays, setHolidays] = useState<Holiday[]>([]);
@@ -140,49 +137,96 @@ export function TimeOffRequestForm({
     return d;
   }, []);
 
-  // The range in the calendar counts too, so a single range needs no "Add range" click
+  // A start day without an end day yet counts as a one-day range
   const allRanges = useMemo(() => {
-    const list = isFullRange(range) ? [...ranges, range] : ranges;
+    const list = pendingStart ? [...ranges, { from: pendingStart, to: pendingStart }] : ranges;
     return [...list].sort((a, b) => a.from.getTime() - b.from.getTime());
-  }, [ranges, range]);
+  }, [ranges, pendingStart]);
   const workingDays = useMemo(
     () => allRanges.reduce((sum, r) => sum + countWorkingDays(r, holidayDates), 0),
     [allRanges, holidayDates]
   );
-  const currentOverlaps = isFullRange(range) && ranges.some((r) => rangesOverlap(r, range));
-  const addedDates = useMemo(
-    () => ranges.map((r) => ({ from: r.from, to: r.to })),
-    [ranges]
-  );
 
-  const handleAddRange = () => {
-    if (!isFullRange(range)) return;
-    if (currentOverlaps) {
-      setError("This range overlaps one you already added");
-      return;
+  // Calendar highlighting: each completed range drawn like a normal range selection
+  const calendarModifiers = useMemo(() => {
+    const single: Date[] = [];
+    const start: Date[] = [];
+    const end: Date[] = [];
+    const middle: { from: Date; to: Date }[] = [];
+    for (const r of ranges) {
+      if (r.from.getTime() === r.to.getTime()) {
+        single.push(r.from);
+        continue;
+      }
+      start.push(r.from);
+      end.push(r.to);
+      const afterStart = new Date(r.from);
+      afterStart.setDate(afterStart.getDate() + 1);
+      const beforeEnd = new Date(r.to);
+      beforeEnd.setDate(beforeEnd.getDate() - 1);
+      if (afterStart.getTime() <= beforeEnd.getTime()) middle.push({ from: afterStart, to: beforeEnd });
     }
-    if (countWorkingDays(range, holidayDates) === 0) {
-      setError("Selected range contains no working days");
-      return;
-    }
+    return {
+      picked_single: single,
+      picked_start: start,
+      picked_end: end,
+      picked_middle: middle,
+      picked_pending: pendingStart ? [pendingStart] : [],
+    };
+  }, [ranges, pendingStart]);
+
+  const sameDay = (a: Date, b: Date) => a.getTime() === b.getTime();
+
+  // 1st click: start day. 2nd click: end day, the range is added. Next click starts a new range.
+  // Clicking a day of a range already picked removes that range.
+  const handleDayClick = (clicked: Date) => {
+    const day = new Date(clicked);
+    day.setHours(0, 0, 0, 0);
     setError("");
-    setRanges((prev) => [...prev, { from: range.from, to: range.to }]);
-    setRange(undefined);
+
+    const existing = ranges.find((r) => rangesOverlap(r, { from: day, to: day }));
+    if (existing && !pendingStart) {
+      setRanges((prev) => prev.filter((r) => r !== existing));
+      return;
+    }
+
+    if (!pendingStart) {
+      setPendingStart(day);
+      return;
+    }
+
+    const next: FullRange =
+      day.getTime() < pendingStart.getTime()
+        ? { from: day, to: pendingStart }
+        : { from: pendingStart, to: day };
+
+    if (ranges.some((r) => rangesOverlap(r, next))) {
+      setError("That range overlaps one you already picked");
+      return;
+    }
+    if (countWorkingDays(next, holidayDates) === 0) {
+      setError("That range contains no working days");
+      setPendingStart(null);
+      return;
+    }
+    setRanges((prev) => [...prev, next]);
+    setPendingStart(null);
   };
 
-  const removeRange = (index: number) => {
-    setRanges((prev) => prev.filter((_, i) => i !== index));
+  const removeRange = (target: FullRange) => {
+    if (pendingStart && sameDay(target.from, pendingStart) && sameDay(target.to, pendingStart)) {
+      setPendingStart(null);
+      return;
+    }
+    setRanges((prev) => prev.filter((r) => !(sameDay(r.from, target.from) && sameDay(r.to, target.to))));
   };
+
   // Special leave doesn't count against the annual balance
   const exceedsBalance = type === "Annual" && workingDays > remainingDays;
 
   const handleSubmit = async () => {
     if (allRanges.length === 0) {
       setError("Please select a date range");
-      return;
-    }
-    if (currentOverlaps) {
-      setError("The range in the calendar overlaps one you already added");
       return;
     }
     if (allRanges.some((r) => countWorkingDays(r, holidayDates) === 0)) {
@@ -205,7 +249,7 @@ export function TimeOffRequestForm({
         reason: reason || undefined,
       });
       setRanges([]);
-      setRange(undefined);
+      setPendingStart(null);
       setType("Annual");
       setReason("");
     } catch {
@@ -236,78 +280,66 @@ export function TimeOffRequestForm({
             </Select>
           </div>
 
+          <p className="text-xs text-muted-foreground">
+            Click a start day, then an end day. Repeat to add more ranges (e.g. 7–9 and 15–18).
+            Click a picked range to remove it.
+          </p>
+
           <div className="flex justify-center">
             <Calendar
-              mode="range"
-              selected={range}
-              onSelect={setRange}
+              onDayClick={handleDayClick}
               disabled={{ before: today }}
-              modifiers={{ holiday: holidayCalendarDates, added: addedDates }}
+              modifiers={{ holiday: holidayCalendarDates, ...calendarModifiers }}
               modifiersClassNames={{
                 holiday: "bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold",
-                added: "bg-primary/15 rounded-md",
+                picked_single:
+                  "[&>button]:bg-primary [&>button]:text-primary-foreground rounded-md",
+                picked_start:
+                  "bg-accent rounded-l-md [&>button]:bg-primary [&>button]:text-primary-foreground",
+                picked_end:
+                  "bg-accent rounded-r-md [&>button]:bg-primary [&>button]:text-primary-foreground",
+                picked_middle: "bg-accent [&>button]:text-accent-foreground",
+                picked_pending:
+                  "[&>button]:bg-primary/70 [&>button]:text-primary-foreground [&>button]:ring-2 [&>button]:ring-primary rounded-md",
               }}
             />
           </div>
 
-          <div className="flex items-center gap-4 text-xs text-muted-foreground">
-            <span className="flex items-center gap-2">
-              <span className="size-2.5 rounded-full bg-amber-500/60" />
-              Public holiday
-            </span>
-            {ranges.length > 0 && (
-              <span className="flex items-center gap-2">
-                <span className="size-2.5 rounded-full bg-primary/40" />
-                Already added
-              </span>
-            )}
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="size-2.5 rounded-full bg-amber-500/60" />
+            Public holiday
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                Need separate dates? Pick a range, then add it and pick the next one.
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleAddRange}
-                disabled={!isFullRange(range)}
-              >
-                <Plus className="w-3 h-3 mr-1" />
-                Add range
-              </Button>
-            </div>
-            {ranges.length > 0 && (
-              <ul className="space-y-1">
-                {ranges.map((r, i) => {
-                  const days = countWorkingDays(r, holidayDates);
-                  return (
-                    <li
-                      key={`${r.from.getTime()}-${r.to.getTime()}`}
-                      className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm"
-                    >
-                      <span>
-                        {formatRangeLabel(r)}
-                        <span className="text-muted-foreground">
-                          {" "}· {days} working day{days === 1 ? "" : "s"}
-                        </span>
+          {allRanges.length > 0 && (
+            <ul className="space-y-1">
+              {allRanges.map((r) => {
+                const days = countWorkingDays(r, holidayDates);
+                const isPending = !!pendingStart && sameDay(r.from, pendingStart) && sameDay(r.to, pendingStart);
+                return (
+                  <li
+                    key={`${r.from.getTime()}-${r.to.getTime()}`}
+                    className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm"
+                  >
+                    <span>
+                      {formatRangeLabel(r)}
+                      <span className="text-muted-foreground">
+                        {" "}· {days} working day{days === 1 ? "" : "s"}
+                        {isPending && " · click an end day to extend"}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => removeRange(i)}
-                        className="text-muted-foreground hover:text-foreground"
-                        aria-label={`Remove ${formatRangeLabel(r)}`}
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => removeRange(r)}
+                      className="text-muted-foreground hover:text-foreground"
+                      aria-label={`Remove ${formatRangeLabel(r)}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
 
           <div className="rounded-md border p-3 text-sm space-y-0.5">
             <p>
@@ -341,7 +373,7 @@ export function TimeOffRequestForm({
             </Button>
             <Button
               onClick={handleSubmit}
-              disabled={submitting || allRanges.length === 0 || workingDays === 0 || exceedsBalance || currentOverlaps}
+              disabled={submitting || allRanges.length === 0 || workingDays === 0 || exceedsBalance}
             >
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : "Submit Request"}
             </Button>
