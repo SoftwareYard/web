@@ -37,32 +37,50 @@ const requestSelect = {
   reviewedBy: { select: { id: true, name: true } },
 };
 
+function formatRange(startDate: Date, endDate: Date): string {
+  return startDate.getTime() === endDate.getTime()
+    ? startDate.toDateString()
+    : `${startDate.toDateString()} - ${endDate.toDateString()}`;
+}
+
 async function notifySuperAdminsOfNewRequest(
-  request: {
+  requests: {
     startDate: Date;
     endDate: Date;
     workingDays: number;
     reason: string | null;
     type: "Annual" | "Special";
-  },
+  }[],
   employee: { name: string; email: string | null }
 ) {
   const superAdmins = await prisma.adminUser.findMany({
     where: { role: { name: "SuperAdmin" } },
   });
-  if (superAdmins.length === 0) return;
+  if (superAdmins.length === 0 || requests.length === 0) return;
+
+  const first = requests[0];
+  const totalDays = requests.reduce((sum, r) => sum + r.workingDays, 0);
+  const dates =
+    requests.length === 1
+      ? formatRange(first.startDate, first.endDate)
+      : `<ul>${requests
+          .map((r) => `<li>${formatRange(r.startDate, r.endDate)} (${r.workingDays} working day${r.workingDays === 1 ? "" : "s"})</li>`)
+          .join("")}</ul>`;
 
   const { error } = await resend.emails.send({
     from: "SoftwareYard <noreply@softwareyard.co>",
     to: superAdmins.map((a) => a.email),
-    subject: `New time off request from ${employee.name}`,
+    subject:
+      requests.length === 1
+        ? `New time off request from ${employee.name}`
+        : `New time off request from ${employee.name} (${requests.length} date ranges)`,
     html: `
       <h2>New Time Off Request</h2>
       <p><strong>Employee:</strong> ${employee.name} (${employee.email ?? "no email on file"})</p>
-      <p><strong>Dates:</strong> ${request.startDate.toDateString()} - ${request.endDate.toDateString()}</p>
-      <p><strong>Type:</strong> ${request.type}</p>
-      <p><strong>Working days:</strong> ${request.workingDays}</p>
-      <p><strong>Reason:</strong> ${request.reason || "N/A"}</p>
+      <p><strong>Dates:</strong> ${dates}</p>
+      <p><strong>Type:</strong> ${first.type}</p>
+      <p><strong>Working days:</strong> ${totalDays}</p>
+      <p><strong>Reason:</strong> ${first.reason || "N/A"}</p>
     `,
   });
   if (error) console.error("[time-off] Resend error:", error);
@@ -181,43 +199,69 @@ timeOffRouter.get(
 );
 
 timeOffRouter.post("/", requireTeamMemberAuth, async (req: PortalAuthRequest, res: Response) => {
-  const { startDate: startInput, endDate: endInput, reason, type } = req.body;
+  const { reason, type } = req.body;
   const requestType = type === "Special" ? "Special" : "Annual";
 
-  const startDate = parseDate(startInput);
-  const endDate = parseDate(endInput);
+  // Several separate ranges can be requested in one go (e.g. 7–9 and 15–18);
+  // a single startDate/endDate pair is still accepted. Each range becomes its own request.
+  const rawRanges: unknown[] = Array.isArray(req.body.ranges)
+    ? req.body.ranges
+    : [{ startDate: req.body.startDate, endDate: req.body.endDate }];
 
-  if (!startDate || !endDate) {
-    res.status(400).json({ error: "Start date and end date are required" });
+  if (rawRanges.length === 0 || rawRanges.length > 20) {
+    res.status(400).json({ error: "Select between 1 and 20 date ranges" });
     return;
   }
 
-  if (endDate.getTime() < startDate.getTime()) {
-    res.status(400).json({ error: "End date must be on or after start date" });
-    return;
+  const ranges: { startDate: Date; endDate: Date; workingDays: number }[] = [];
+  const holidaysByYear = new Map<number, Set<string>>();
+
+  for (const raw of rawRanges) {
+    const r = (raw ?? {}) as { startDate?: unknown; endDate?: unknown };
+    const startDate = parseDate(r.startDate);
+    const endDate = parseDate(r.endDate);
+
+    if (!startDate || !endDate) {
+      res.status(400).json({ error: "Start date and end date are required" });
+      return;
+    }
+    if (endDate.getTime() < startDate.getTime()) {
+      res.status(400).json({ error: "End date must be on or after start date" });
+      return;
+    }
+    if (!isSameCalendarYear(startDate, endDate)) {
+      res.status(400).json({
+        error:
+          "Time off requests cannot span multiple calendar years — please split the range at the new year",
+      });
+      return;
+    }
+
+    const year = startDate.getUTCFullYear();
+    if (!holidaysByYear.has(year)) holidaysByYear.set(year, await getHolidayDatesForYear(year));
+    const workingDays = countWorkingDays(startDate, endDate, holidaysByYear.get(year));
+    if (workingDays === 0) {
+      res.status(400).json({
+        error: `${formatRange(startDate, endDate)} contains no working days`,
+      });
+      return;
+    }
+    ranges.push({ startDate, endDate, workingDays });
   }
 
-  if (!isSameCalendarYear(startDate, endDate)) {
-    res.status(400).json({
-      error:
-        "Time off requests cannot span multiple calendar years — please submit separate requests",
-    });
-    return;
-  }
-
-  const holidayDates = await getHolidayDatesForYear(startDate.getUTCFullYear());
-  const workingDays = countWorkingDays(startDate, endDate, holidayDates);
-  if (workingDays === 0) {
-    res.status(400).json({ error: "Selected range contains no working days" });
-    return;
+  ranges.sort((a, b) => a.startDate.getTime() - b.startDate.getTime());
+  for (let i = 1; i < ranges.length; i++) {
+    if (ranges[i].startDate.getTime() <= ranges[i - 1].endDate.getTime()) {
+      res.status(400).json({ error: "The selected date ranges overlap each other" });
+      return;
+    }
   }
 
   const overlap = await prisma.timeOffRequest.findFirst({
     where: {
       employeeId: req.teamMemberId,
       status: { in: ["Pending", "Approved"] },
-      startDate: { lte: endDate },
-      endDate: { gte: startDate },
+      OR: ranges.map((r) => ({ startDate: { lte: r.endDate }, endDate: { gte: r.startDate } })),
     },
   });
   if (overlap) {
@@ -227,37 +271,47 @@ timeOffRouter.post("/", requireTeamMemberAuth, async (req: PortalAuthRequest, re
     return;
   }
 
-  // Special leave (wedding, funeral, etc.) doesn't count against the annual balance
+  // Special leave (wedding, funeral, etc.) doesn't count against the annual balance.
+  // The days of all ranges are added up per year and checked against that year's balance.
   if (requestType === "Annual") {
-    const { remainingDays } = await computeRemainingBalance(
-      req.teamMemberId!,
-      startDate.getUTCFullYear()
-    );
-    if (workingDays > remainingDays) {
-      res.status(400).json({
-        error: `Insufficient time off balance. You have ${remainingDays} day(s) remaining.`,
-      });
-      return;
+    const daysByYear = new Map<number, number>();
+    for (const r of ranges) {
+      const year = r.startDate.getUTCFullYear();
+      daysByYear.set(year, (daysByYear.get(year) ?? 0) + r.workingDays);
+    }
+    for (const [year, days] of daysByYear) {
+      const { remainingDays } = await computeRemainingBalance(req.teamMemberId!, year);
+      if (days > remainingDays) {
+        res.status(400).json({
+          error: `Insufficient time off balance for ${year}. You requested ${days} day(s) but have ${remainingDays} remaining.`,
+        });
+        return;
+      }
     }
   }
 
-  const request = await prisma.timeOffRequest.create({
-    data: {
-      employeeId: req.teamMemberId!,
-      startDate,
-      endDate,
-      workingDays,
-      reason: reason || null,
-      type: requestType,
-    },
-    select: requestSelect,
-  });
+  const created = await prisma.$transaction(
+    ranges.map((r) =>
+      prisma.timeOffRequest.create({
+        data: {
+          employeeId: req.teamMemberId!,
+          startDate: r.startDate,
+          endDate: r.endDate,
+          workingDays: r.workingDays,
+          reason: reason || null,
+          type: requestType,
+        },
+        select: requestSelect,
+      })
+    )
+  );
 
-  notifySuperAdminsOfNewRequest(request, request.employee).catch((err) =>
+  notifySuperAdminsOfNewRequest(created, created[0].employee).catch((err) =>
     console.error("[time-off] notify error", err)
   );
 
-  res.status(201).json(request);
+  // A single range keeps the old response shape (one request object)
+  res.status(201).json(Array.isArray(req.body.ranges) ? created : created[0]);
 });
 
 timeOffRouter.delete(
